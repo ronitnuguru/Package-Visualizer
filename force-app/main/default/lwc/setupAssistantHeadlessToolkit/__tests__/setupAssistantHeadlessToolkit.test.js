@@ -46,6 +46,18 @@ describe("Headless Toolkit", () => {
     expect(TEMPLATES.headlessToolkit.features).toContain("SalesforceHostedMCP");
   });
 
+  it("shows a success toast when the embedded app reports a copy", async () => {
+    const element = createElement("c-setup-assistant-headless-toolkit", { is: SetupAssistantHeadlessToolkit });
+    const toast = jest.fn();
+    element.addEventListener("lightning__showtoast", toast);
+    document.body.appendChild(element);
+    getJourneyUrl.emit(journeyUrl);
+    await Promise.resolve();
+    element.shadowRoot.querySelector("lightning-ui-embedding").dispatchEvent(new CustomEvent("partnerguidancecopied"));
+    expect(toast).toHaveBeenCalledTimes(1);
+    expect(toast.mock.calls[0][0].detail).toMatchObject({ title: "Success", message: "Partner Guidance copied to clipboard", variant: "success" });
+  });
+
   it("opens the same app in a new tab when embedding fails", async () => {
     const root = mount();
     getJourneyUrl.emit(journeyUrl);

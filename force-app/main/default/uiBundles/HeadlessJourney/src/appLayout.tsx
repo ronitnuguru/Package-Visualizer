@@ -2,7 +2,7 @@ import "@salesforce-ux/design-system-2/dist/css/bundled/slds2.cosmos.css";
 import { useEffect, useState } from "react";
 import { ExternalLink, Moon, Mountain, Sun } from "lucide-react";
 import headlessToolkitIcon from "./assets/headless-toolkit.jpg";
-import { createViewSDK } from "@salesforce/platform-sdk/view";
+import { getViewSDK } from "./viewSDK";
 import { Outlet } from "react-router";
 export default function AppLayout() {
   const [dark, setDark] = useState(() => {
@@ -12,7 +12,7 @@ export default function AppLayout() {
     } catch { /* Storage may be unavailable in an embedded context. */ }
     return window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false;
   });
-  useEffect(() => { void createViewSDK(); }, []);
+  useEffect(() => { void getViewSDK(); }, []);
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
     document.documentElement.style.colorScheme = dark ? "dark" : "light";

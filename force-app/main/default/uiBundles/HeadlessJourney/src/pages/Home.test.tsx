@@ -2,55 +2,67 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import HomePage from "./Home";
 
+const dispatchEvent = vi.fn();
+vi.mock("../viewSDK", () => ({ getViewSDK: () => Promise.resolve({ dispatchEvent }) }));
+
 const createCustomServerApiUrl = "https://developer.salesforce.com/docs/platform/api-catalog-connectapi/guide/create-custom-salesforce-mcp-servers.html";
 const manageExternalServerApiUrl = "https://developer.salesforce.com/docs/platform/api-catalog-connectapi/guide/manage-external-mcp-servers.html";
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe("Headless Toolkit journey", () => {
-  it("copies the selected partner guidance without a success message", async () => {
-    const writeText = vi.fn().mockResolvedValue(undefined);
-    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+  it("copies rich guidance and notifies the host after success", async () => {
+    const write = vi.fn().mockResolvedValue(undefined);
+    const clipboardItems: Record<string, Blob>[] = [];
+    vi.stubGlobal("ClipboardItem", class { constructor(items: Record<string, Blob>) { clipboardItems.push(items); } });
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { write } });
+    dispatchEvent.mockClear();
     render(<HomePage />);
     fireEvent.click(screen.getByRole("tab", { name: "External Application" }));
-    const guidance = screen.getByRole("heading", { name: "What Partners deliver:" }).parentElement;
+    const guidance = screen.getByRole("heading", { name: "What Partners deliver:" }).closest(".journey-guidance-section")?.parentElement;
     Object.defineProperty(guidance, "innerText", { value: "Partner and subscriber guidance" });
-    const copyButton = screen.getByRole("button", { name: "Copy to Clipboard" });
-    expect(copyButton).toHaveAttribute("title", "Copy to Clipboard");
-    fireEvent.click(copyButton);
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith("Partner and subscriber guidance"));
+    fireEvent.click(screen.getByRole("button", { name: "Copy partner guidance" }));
+    await waitFor(() => expect(dispatchEvent).toHaveBeenCalledTimes(1));
+    expect(dispatchEvent.mock.calls[0][0].type).toBe("partnerguidancecopied");
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(clipboardItems[0]["text/plain"].type).toBe("text/plain");
+    expect(clipboardItems[0]["text/html"].type).toBe("text/html");
+    expect(guidance?.innerHTML).toContain("<a ");
+    expect(guidance?.innerHTML).toContain("<ul");
     expect(screen.getByRole("status")).toBeEmptyDOMElement();
   });
 
-  it.each([false, true])("copies the original guidance if clipboard access is denied after switching paths (new card visible: %s)", async (showNewCard) => {
-    let rejectWrite!: (reason: Error) => void;
-    const pendingWrite = new Promise<void>((_, reject) => { rejectWrite = reject; });
-    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText: vi.fn().mockReturnValue(pendingWrite) } });
-    const copied = vi.fn();
-    Object.defineProperty(document, "execCommand", {
-      configurable: true,
-      value: () => { copied((document.activeElement as HTMLTextAreaElement).value); return true; }
+  it("copies selected rich guidance when the Clipboard API is denied", async () => {
+    vi.stubGlobal("ClipboardItem", class { constructor(_items: Record<string, Blob>) {} });
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { write: vi.fn().mockRejectedValue(new Error("denied")) } });
+    const copy = vi.fn(() => {
+      const selection = window.getSelection();
+      expect(selection?.toString()).toContain("What Partners deliver:");
+      expect(selection?.getRangeAt(0).cloneContents().querySelector("a")).not.toBeNull();
+      return true;
     });
-
+    Object.defineProperty(document, "execCommand", { configurable: true, value: copy });
+    dispatchEvent.mockClear();
     try {
       render(<HomePage />);
       fireEvent.click(screen.getByRole("tab", { name: "External Application" }));
-      const original = screen.getByRole("heading", { name: "What Partners deliver:" }).parentElement;
-      Object.defineProperty(original, "innerText", { value: "External Application guidance" });
-      fireEvent.click(screen.getByRole("button", { name: "Copy to Clipboard" }));
-      fireEvent.click(screen.getByRole("tab", { name: "AIforce" }));
-      if (showNewCard) {
-        fireEvent.click(screen.getByRole("button", { name: "Slackbot" }));
-        fireEvent.click(screen.getByRole("button", { name: "Standard & Product Hosted MCP Servers" }));
-      }
-
-      rejectWrite(new Error("Clipboard permission denied"));
-      await waitFor(() => expect(copied).toHaveBeenCalledWith("External Application guidance"));
-      expect(document.querySelector("textarea")).toBeNull();
-      if (showNewCard) expect(screen.getByRole("status")).toBeEmptyDOMElement();
+      fireEvent.click(screen.getByRole("button", { name: "Copy partner guidance" }));
+      await waitFor(() => expect(dispatchEvent).toHaveBeenCalledTimes(1));
+      expect(copy).toHaveBeenCalledWith("copy");
     } finally {
       Reflect.deleteProperty(document, "execCommand");
     }
+  });
+
+  it("announces a failure and does not notify the host when rich copy fails", async () => {
+    vi.stubGlobal("ClipboardItem", class { constructor(_items: Record<string, Blob>) {} });
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { write: vi.fn().mockRejectedValue(new Error("denied")) } });
+    dispatchEvent.mockClear();
+    render(<HomePage />);
+    fireEvent.click(screen.getByRole("tab", { name: "External Application" }));
+    fireEvent.click(screen.getByRole("button", { name: "Copy partner guidance" }));
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Unable to copy rich text"));
+    expect(dispatchEvent).not.toHaveBeenCalled();
   });
   it("shows distinct Salesforce playbooks", () => {
     render(<HomePage />);
@@ -91,7 +103,7 @@ describe("Headless Toolkit journey", () => {
       expect(screen.getByRole("region", { name: "Setup Steps" })).toBeInTheDocument();
       const partner = screen.getByRole("list", { name: "What Partners deliver:" });
       const subscriber = screen.getByRole("list", { name: "What Subscriber Admins configure:" });
-      expect(screen.getByRole("button", { name: "Copy to Clipboard" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Copy partner guidance" })).toBeInTheDocument();
       expect(screen.getByRole("button", { name })).toHaveAttribute("aria-pressed", "true");
       if (experience === "Slackbot in Lightning Experience") {
         expect(subscriber).toHaveTextContent("Slackbot UI permission");
@@ -182,7 +194,7 @@ describe("Headless Toolkit journey", () => {
     expect(subscriber).toHaveTextContent("Create and activate a custom server in the subscriber org");
     expect(subscriber).toHaveTextContent("use the partner’s tool");
     expect(within(subscriber).getByRole("link", { name: "API Catalog Connect REST API" })).toHaveAttribute("href", createCustomServerApiUrl);
-    expect(screen.getByRole("button", { name: "Copy to Clipboard" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Copy partner guidance" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Copy Prompt" })).not.toBeInTheDocument();
     expect(screen.queryByText("Implementation guides")).not.toBeInTheDocument();
     expect(path.getByText("Salesforce Hosted MCP Servers")).toBeInTheDocument();

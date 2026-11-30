@@ -1,5 +1,6 @@
 import { useId, useRef, useState, type ReactNode } from "react";
 import { ArrowRight, Check, Copy, ExternalLink } from "lucide-react";
+import { getViewSDK } from "../viewSDK";
 import agentExchangeIcon from "../assets/agent-exchange.jpg";
 import aiforceIcon from "../assets/aiforce-sparkle.png";
 import botsIcon from "../assets/bots.jpg";
@@ -340,46 +341,56 @@ function PartnerGuidanceCard({ guidance }: { guidance: PartnerGuidance }) {
 
   async function copyGuidance() {
     if (!guidanceRef.current) return;
-    const content = guidanceRef.current.innerText;
+    const content = guidanceRef.current;
     setCopyFailed(false);
     try {
-      await navigator.clipboard.writeText(content);
+      await navigator.clipboard.write([new ClipboardItem({
+        "text/html": new Blob([content.innerHTML], { type: "text/html" }),
+        "text/plain": new Blob([content.innerText], { type: "text/plain" })
+      })]);
     } catch {
-      const previousFocus = document.activeElement;
-      const textarea = document.createElement("textarea");
-      textarea.value = content;
-      textarea.readOnly = true;
-      textarea.tabIndex = -1;
-      textarea.style.position = "fixed";
-      textarea.style.opacity = "0";
-      document.body.append(textarea);
-      try {
-        textarea.focus({ preventScroll: true });
-        textarea.select();
-        setCopyFailed(!document.execCommand("copy"));
-      } catch {
+      const selection = window.getSelection();
+      if (!selection || !content.isConnected) {
         setCopyFailed(true);
-      } finally {
-        textarea.remove();
-        if (previousFocus instanceof HTMLElement) previousFocus.focus({ preventScroll: true });
+        return;
+      }
+      const previousRanges = Array.from({ length: selection.rangeCount }, (_, index) => selection.getRangeAt(index).cloneRange());
+      const range = document.createRange();
+      range.selectNodeContents(content);
+      selection.removeAllRanges();
+      selection.addRange(range);
+      let copied = false;
+      try { copied = document.execCommand("copy"); } catch { /* Manual copying remains available. */ }
+      selection.removeAllRanges();
+      previousRanges.forEach((previousRange) => selection.addRange(previousRange));
+      if (!copied) {
+        setCopyFailed(true);
+        return;
       }
     }
+    void getViewSDK().then((sdk) => {
+      sdk.dispatchEvent?.(new CustomEvent("partnerguidancecopied", { detail: { copied: true } }));
+    }).catch(() => { /* The app can also run outside Salesforce. */ });
   }
 
   return (
     <div className="journey-example">
       <div className="journey-example-header">
         <h4><img className="journey-example-icon" src={agentExchangeIcon} alt="" /> Partner Guidance</h4>
-        <button type="button" className="slds-button slds-button_brand journey-copy-button" onClick={copyGuidance} aria-label="Copy to Clipboard" title="Copy to Clipboard">
+        <button type="button" className="slds-button slds-button_brand journey-copy-button" onClick={copyGuidance} aria-label="Copy partner guidance" title="Copy partner guidance">
           <Copy size={16} aria-hidden="true" />
         </button>
       </div>
-      <div role="status" className="journey-copy-status">{copyFailed && "Unable to copy. Select the guidance and copy it manually."}</div>
+      <div role="status" className="journey-copy-status">{copyFailed && "Unable to copy rich text. Select the guidance and copy it manually."}</div>
       <div ref={guidanceRef}>
-        <h5 id="guidance-partner-heading">What Partners deliver:</h5>
-        <ul aria-labelledby="guidance-partner-heading">{guidance.partner}</ul>
-        <h5 id="guidance-subscriber-heading">What Subscriber Admins configure:</h5>
-        <ul aria-labelledby="guidance-subscriber-heading">{guidance.subscriber}</ul>
+        <section className="journey-guidance-section" aria-labelledby="guidance-partner-heading">
+          <h5 id="guidance-partner-heading">What Partners deliver:</h5>
+          <ul aria-labelledby="guidance-partner-heading">{guidance.partner}</ul>
+        </section>
+        <section className="journey-guidance-section" aria-labelledby="guidance-subscriber-heading">
+          <h5 id="guidance-subscriber-heading">What Subscriber Admins configure:</h5>
+          <ul aria-labelledby="guidance-subscriber-heading">{guidance.subscriber}</ul>
+        </section>
       </div>
     </div>
   );

@@ -1,9 +1,11 @@
 import { LightningElement, api, wire } from "lwc";
+import { ShowToastEvent } from "lightning/platformShowToastEvent";
 import getJourneyUrl from "@salesforce/apex/HeadlessJourneyLauncherController.getJourneyUrl";
 import createJourneyTrustedUrl from "@salesforce/apex/HeadlessJourneyLauncherController.createJourneyTrustedUrl";
 import canCustomizeApplication from "@salesforce/userPermission/CustomizeApplication";
 import canModifyAllData from "@salesforce/userPermission/ModifyAllData";
 
+const GUIDANCE_COPIED_EVENT = "partnerguidancecopied";
 const EMBED_READY_EVENT = "sf-embedding.component.ready";
 const EMBED_ERROR_EVENT = "sf-embedding.component.error";
 const EMBED_LOAD_TIMEOUT_MS = 15000;
@@ -98,6 +100,14 @@ export default class SetupAssistantHeadlessToolkit extends LightningElement {
     return this.embedState === "loading" ? "journey-embed-loading" : "";
   }
 
+  handleGuidanceCopied = () => {
+    this.dispatchEvent(new ShowToastEvent({
+      title: "Success",
+      message: "Partner Guidance copied to clipboard",
+      variant: "success"
+    }));
+  };
+
   handleEmbedReady = () => {
     clearTimeout(this.embedLoadTimer);
     this.embedState = "ready";
@@ -114,6 +124,7 @@ export default class SetupAssistantHeadlessToolkit extends LightningElement {
     this.removeEmbedListeners();
     if (!host) return;
     this.embedHost = host;
+    host.addEventListener(GUIDANCE_COPIED_EVENT, this.handleGuidanceCopied);
     host.addEventListener(EMBED_READY_EVENT, this.handleEmbedReady);
     host.addEventListener(EMBED_ERROR_EVENT, this.handleEmbedError);
     this.embedLoadTimer = setTimeout(this.handleEmbedError, EMBED_LOAD_TIMEOUT_MS);
@@ -126,6 +137,7 @@ export default class SetupAssistantHeadlessToolkit extends LightningElement {
 
   removeEmbedListeners() {
     clearTimeout(this.embedLoadTimer);
+    this.embedHost?.removeEventListener(GUIDANCE_COPIED_EVENT, this.handleGuidanceCopied);
     this.embedHost?.removeEventListener(EMBED_READY_EVENT, this.handleEmbedReady);
     this.embedHost?.removeEventListener(EMBED_ERROR_EVENT, this.handleEmbedError);
     this.embedHost = undefined;
