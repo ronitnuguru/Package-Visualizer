@@ -76,6 +76,13 @@ public with sharing class PackageVisualizerCtrl {
     return packageVersionList;
   }
 
+  @AuraEnabled(continuation=true)
+  public static ObjectWrappers.RecommendationEligibility getRecommendationEligibility(
+    String packageId
+  ) {
+    return Package2Interface.getRecommendationEligibility(packageId);
+  }
+
   /**************************************************************************************
    * @Description  Get the list of Package2VersionCreateRequest records (async build
    * jobs) for a package. Scoped/filtered via the FilterWrapper list (Package2Id, Status).

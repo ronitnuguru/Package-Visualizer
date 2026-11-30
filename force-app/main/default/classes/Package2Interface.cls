@@ -221,10 +221,27 @@ global with sharing class Package2Interface { // NOPMD
   ) {
     List<ObjectWrappers.PackageWrapper> packages = new List<ObjectWrappers.PackageWrapper>();
     string s =
-      'Select Id, ContainerOptions, Description, Name, NamespacePrefix, SubscriberPackageID, isOrgDependent, PackageErrorUsername, WasTransferred, CreatedBy.Name, CreatedDate, AppAnalyticsEnabled, DataCloudPackage FROM Package2 WHERE IsDeprecated = false ORDER BY Name ' +
+      'Select Id, ContainerOptions, Description, Name, NamespacePrefix, SubscriberPackageID, isOrgDependent, PackageErrorUsername, WasTransferred, CreatedBy.Name, CreatedDate, AppAnalyticsEnabled, DataCloudPackage, ConvertedFromPackageId, RecommendedVersionId FROM Package2 WHERE IsDeprecated = false ORDER BY Name ' +
       String.escapeSingleQuotes(sortDirection) +
       ' LIMIT 500';
-    List<Object> records = submitQuery(s);
+    List<Object> records;
+    try {
+      records = submitQueryInternal(
+        s.replace(' FROM Package2', ', DistributionType FROM Package2'),
+        null,
+        true,
+        '68.0'
+      );
+    } catch (ToolingCalloutException e) {
+      if (
+        !e.getMessage().contains('INVALID_VERSION') &&
+        !e.getMessage().contains('INVALID_FIELD') &&
+        !e.getMessage().contains('NOT_FOUND')
+      ) {
+        throw e;
+      }
+      records = submitQuery(s);
+    }
     for (Object record : records) {
       ObjectWrappers.PackageWrapper p = (ObjectWrappers.PackageWrapper) JSON.deserialize(
         JSON.serialize(record),
@@ -851,10 +868,27 @@ global with sharing class Package2Interface { // NOPMD
     Integer timeoutMilliseconds,
     Boolean failOnNonSuccess
   ) {
+    return submitQueryInternal(
+      queryString,
+      timeoutMilliseconds,
+      failOnNonSuccess,
+      '67.0'
+    );
+  }
+
+  private static List<Object> submitQueryInternal(
+    String queryString,
+    Integer timeoutMilliseconds,
+    Boolean failOnNonSuccess,
+    String apiVersion
+  ) {
     List<Object> records = new List<Map<String, Object>>();
     HTTPRequest req = new HTTPRequest();
     req.setEndpoint(
-      getBaseURL('tooling') +
+      getApiHost() +
+        '/services/data/v' +
+        apiVersion +
+        '/tooling/' +
         'query?q=' +
         EncodingUtil.urlEncode(queryString, 'UTF-8')
     );
@@ -1310,11 +1344,175 @@ global with sharing class Package2Interface { // NOPMD
     return null;
   }
 
+  /** Returns the saved recommendation and its eligible released descendants. */
+  public static ObjectWrappers.RecommendationEligibility getRecommendationEligibility(
+    String packageId
+  ) {
+    ObjectWrappers.RecommendationEligibility eligibility = new ObjectWrappers.RecommendationEligibility();
+    eligibility.currentVersionId = getCurrentRecommendation(packageId);
+    eligibility.eligibleVersionIds = new List<String>();
+    if (eligibility.currentVersionId != null) {
+      Map<String, Map<String, Object>> versions = getRecommendationVersions(
+        packageId
+      );
+      for (
+        String versionId : getDescendantVersionIds(
+          eligibility.currentVersionId,
+          versions
+        )
+      ) {
+        if (isActiveRelease(versions.get(versionId))) {
+          eligibility.eligibleVersionIds.add(versionId);
+        }
+      }
+    }
+    return eligibility;
+  }
+
+  private static String getCurrentRecommendation(String packageId) {
+    if (
+      String.isBlank(packageId) ||
+      !Pattern.matches('0Ho[a-zA-Z0-9]{12}([a-zA-Z0-9]{3})?', packageId)
+    ) {
+      throw new AuraHandledException('Select a valid managed package.');
+    }
+    List<Object> packages = submitQuery(
+      'SELECT Id, ContainerOptions, RecommendedVersionId FROM Package2 WHERE Id = \'' +
+        String.escapeSingleQuotes(packageId) +
+        '\'',
+      null
+    );
+    if (
+      packages.isEmpty() ||
+      (String) ((Map<String, Object>) packages[0]).get('ContainerOptions') !=
+      'Managed'
+    ) {
+      throw new AuraHandledException(
+        'Recommended versions are available for managed packages.'
+      );
+    }
+    return (String) ((Map<String, Object>) packages[0])
+      .get('RecommendedVersionId');
+  }
+
+  private static Map<String, Map<String, Object>> getRecommendationVersions(
+    String packageId
+  ) {
+    Map<String, Map<String, Object>> versions = new Map<String, Map<String, Object>>();
+    String baseQuery =
+      'SELECT Id, SubscriberPackageVersionId, AncestorId, IsReleased, IsDeprecated FROM Package2Version WHERE Package2Id = \'' +
+      String.escapeSingleQuotes(packageId) +
+      '\'';
+    String lastId;
+    List<Object> page;
+    do {
+      String afterLastId = lastId == null
+        ? ''
+        : ' AND Id > \'' + String.escapeSingleQuotes(lastId) + '\'';
+      page = submitQuery(
+        baseQuery + afterLastId + ' ORDER BY Id LIMIT 500',
+        null
+      );
+      for (Object item : page) {
+        Map<String, Object> version = (Map<String, Object>) item;
+        String subscriberId = (String) version.get(
+          'SubscriberPackageVersionId'
+        );
+        if (subscriberId != null) {
+          versions.put(subscriberId.substring(0, 15), version);
+        }
+        lastId = (String) version.get('Id');
+      }
+    } while (page.size() == 500);
+    return versions;
+  }
+
+  private static Set<String> getDescendantVersionIds(
+    String currentVersionId,
+    Map<String, Map<String, Object>> versions
+  ) {
+    Map<String, List<String>> children = new Map<String, List<String>>();
+    for (String versionId : versions.keySet()) {
+      String ancestorId = (String) versions.get(versionId).get('AncestorId');
+      if (ancestorId == null)
+        continue;
+      String ancestorKey = ancestorId.substring(0, 15);
+      if (!children.containsKey(ancestorKey)) {
+        children.put(ancestorKey, new List<String>());
+      }
+      children.get(ancestorKey).add(versionId);
+    }
+
+    String currentKey = currentVersionId.substring(0, 15);
+    Set<String> descendants = new Set<String>{ currentKey };
+    List<String> pending = new List<String>{ currentKey };
+    for (Integer i = 0; i < pending.size(); i++) {
+      List<String> childIds = children.get(pending[i]);
+      if (childIds == null)
+        continue;
+      for (String childId : childIds) {
+        if (descendants.add(childId)) {
+          pending.add(childId);
+        }
+      }
+    }
+    descendants.remove(currentKey);
+    return descendants;
+  }
+
+  private static Boolean isActiveRelease(Map<String, Object> version) {
+    return version != null &&
+      version.get('IsReleased') == true &&
+      version.get('IsDeprecated') != true;
+  }
+
+  @TestVisible
+  private static void validateRecommendedVersion(
+    String packageId,
+    String versionId
+  ) {
+    if (
+      String.isBlank(versionId) ||
+      !Pattern.matches('04t[a-zA-Z0-9]{12}([a-zA-Z0-9]{3})?', versionId)
+    ) {
+      throw new AuraHandledException(
+        'Select a valid released package version.'
+      );
+    }
+    String currentId = getCurrentRecommendation(packageId);
+    Map<String, Map<String, Object>> versions = getRecommendationVersions(
+      packageId
+    );
+    String selectedId = versionId.substring(0, 15);
+    if (!isActiveRelease(versions.get(selectedId))) {
+      throw new AuraHandledException(
+        'Select a released, active version of this package.'
+      );
+    }
+    if (
+      currentId != null &&
+      currentId.substring(0, 15) != selectedId &&
+      !getDescendantVersionIds(currentId, versions).contains(selectedId)
+    ) {
+      throw new AuraHandledException(
+        'The selected version must descend from the current recommended version.'
+      );
+    }
+  }
+
   public static String updatePackage2Fields(
     List<ObjectWrappers.FilterWrapper> filterWrapperList,
     String objectName,
     String objectId
   ) {
+    for (ObjectWrappers.FilterWrapper field : filterWrapperList) {
+      if (
+        objectName == 'Package2' &&
+        field.fieldName == 'RecommendedVersionId'
+      ) {
+        validateRecommendedVersion(objectId, field.value);
+      }
+    }
     try {
       String httpBody = '{';
       for (ObjectWrappers.FilterWrapper fw : filterWrapperList) {

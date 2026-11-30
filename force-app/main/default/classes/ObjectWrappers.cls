@@ -38,7 +38,20 @@ global with sharing class ObjectWrappers {
     @AuraEnabled
     public Boolean dataCloudPackage { get; set; }
     @AuraEnabled
+    public String convertedFromPackageId { get; set; }
+    @AuraEnabled
+    public String recommendedVersionId { get; set; }
+    @AuraEnabled
+    public String distributionType { get; set; }
+    @AuraEnabled
     public string owner { get; set; }
+  }
+
+  public class RecommendationEligibility {
+    @AuraEnabled
+    public String currentVersionId { get; set; }
+    @AuraEnabled
+    public List<String> eligibleVersionIds { get; set; }
   }
 
   /**************************************************************************************

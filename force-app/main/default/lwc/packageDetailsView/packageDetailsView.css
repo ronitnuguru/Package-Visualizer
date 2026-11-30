@@ -6,3 +6,15 @@
   bottom: 25px;
   left: -148px;
 }
+
+.recommended-versions-table {
+  position: relative;
+}
+
+.recommended-versions-scroll {
+  height: 24rem;
+}
+
+.recommended-versions-loading {
+  min-height: 5rem;
+}

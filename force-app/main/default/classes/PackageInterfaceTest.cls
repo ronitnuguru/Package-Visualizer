@@ -5,6 +5,95 @@
  *******************************************************************************************/
 @isTest
 private class PackageInterfaceTest {
+  private class RecommendedVersionMock implements HttpCalloutMock {
+    public HttpResponse respond(HttpRequest request) {
+      HttpResponse response = new HttpResponse();
+      response.setStatusCode(200);
+      String endpoint = EncodingUtil.urlDecode(request.getEndpoint(), 'UTF-8');
+      if (endpoint.contains('FROM Package2Version')) {
+        response.setBody(
+          '{"records":[' +
+            '{"SubscriberPackageVersionId":"04t000000000001AAA","AncestorId":null,"IsReleased":true,"IsDeprecated":false},' +
+            '{"SubscriberPackageVersionId":"04t000000000002AAA","AncestorId":"04t000000000006","IsReleased":true,"IsDeprecated":false},' +
+            '{"SubscriberPackageVersionId":"04t000000000003AAA","AncestorId":"04t000000000001AAA","IsReleased":false,"IsDeprecated":false},' +
+            '{"SubscriberPackageVersionId":"04t000000000004AAA","AncestorId":null,"IsReleased":true,"IsDeprecated":false},' +
+            '{"SubscriberPackageVersionId":"04t000000000006AAA","AncestorId":"04t000000000001AAA","IsReleased":true,"IsDeprecated":true}' +
+            ']}'
+        );
+      } else {
+        response.setBody(
+          '{"records":[{"ContainerOptions":"Managed","RecommendedVersionId":"04t000000000001AAA"}]}'
+        );
+      }
+      return response;
+    }
+  }
+
+  @IsTest
+  static void recommendationEligibilityIncludesOnlyActiveReleasedDescendants() {
+    Test.setMock(HttpCalloutMock.class, new RecommendedVersionMock());
+    Test.startTest();
+    ObjectWrappers.RecommendationEligibility eligibility = PackageVisualizerCtrl.getRecommendationEligibility(
+      '0Ho000000000001AAA'
+    );
+    Test.stopTest();
+    Assert.areEqual(
+      '04t000000000001AAA',
+      eligibility.currentVersionId,
+      'Return the saved recommendation.'
+    );
+    Assert.areEqual(
+      new List<String>{ '04t000000000002' },
+      eligibility.eligibleVersionIds,
+      'Only active released descendants are selectable, including descendants through a deprecated ancestor.'
+    );
+  }
+
+  @IsTest
+  static void recommendedVersionAcceptsDescendant() {
+    Test.setMock(HttpCalloutMock.class, new RecommendedVersionMock());
+    Test.startTest();
+    Package2Interface.validateRecommendedVersion(
+      '0Ho000000000001AAA',
+      '04t000000000002AAA'
+    );
+    Test.stopTest();
+  }
+
+  @IsTest
+  static void recommendedVersionRejectsUnreleased() {
+    Test.setMock(HttpCalloutMock.class, new RecommendedVersionMock());
+    Boolean rejected = false;
+    Test.startTest();
+    try {
+      Package2Interface.validateRecommendedVersion(
+        '0Ho000000000001AAA',
+        '04t000000000003AAA'
+      );
+    } catch (AuraHandledException e) {
+      rejected = true;
+    }
+    Test.stopTest();
+    Assert.isTrue(rejected, 'Unreleased versions must be rejected.');
+  }
+
+  @IsTest
+  static void recommendedVersionRejectsUnrelatedVersion() {
+    Test.setMock(HttpCalloutMock.class, new RecommendedVersionMock());
+    Boolean rejected = false;
+    Test.startTest();
+    try {
+      Package2Interface.validateRecommendedVersion(
+        '0Ho000000000001AAA',
+        '04t000000000009AAA'
+      );
+    } catch (AuraHandledException e) {
+      rejected = true;
+    }
+    Test.stopTest();
+    Assert.isTrue(rejected, 'Versions from another package must be rejected.');
+  }
+
   /**************************************************************************************
    * @Description  Test class for 2GP Package Retrice Logic.
    **************************************************************************************/
@@ -69,7 +158,10 @@ private class PackageInterfaceTest {
     Assert.areEqual(false, Package2VersionList[0].hasVpi);
     Assert.areEqual('test-snapshot', Package2VersionList[0].snapshotName);
     Assert.areEqual(0, Package2VersionList[0].totalNumberOfMetadataFiles);
-    Assert.areEqual(3000000000L, Package2VersionList[0].totalSizeOfMetadataFiles);
+    Assert.areEqual(
+      3000000000L,
+      Package2VersionList[0].totalSizeOfMetadataFiles
+    );
     TEST.stopTest();
   }
 

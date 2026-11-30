@@ -238,7 +238,8 @@ export default class PackageSplitView extends NavigationMixin(
     this.refreshPackages(
       this.sortDirection,
       this.sortDirectionDisplay,
-      this.currentPackageIndex
+      this.currentPackageIndex,
+      this.currentPackage?.id
     );
   }
 

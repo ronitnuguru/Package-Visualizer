@@ -1,5 +1,5 @@
 <template>
-  <template if:true={displaySpinner}>
+  <template if:true={showSpinner}>
     <lightning-spinner
       alternative-text="Loading"
       size="medium"
@@ -59,6 +59,15 @@
           class="slds-border_bottom"
           readonly
         ></lightning-input>
+        <template if:true={convertedFromPackageId}>
+          <lightning-input
+            type="text"
+            label="Converted From Package ID"
+            value={convertedFromPackageId}
+            class="slds-border_bottom"
+            readonly
+          ></lightning-input>
+        </template>
         <template if:false={editMode}>
           <template if:true={description}>
             <div class="slds-form-element">
@@ -197,6 +206,13 @@
         <div>
           <lightning-input
             type="text"
+            label="Distribution Type"
+            value={distributionType}
+            class="slds-border_bottom"
+            readonly
+          ></lightning-input>
+          <lightning-input
+            type="text"
             label="Created By"
             value={packageCreatedBy}
             class="slds-border_bottom"
@@ -252,6 +268,157 @@
       </template>
     </div>
   </div>
+  <template if:true={managedPackageView}>
+    <div class={recommendedVersionAccordionClass}>
+      <h3 class="slds-section__title">
+        <button
+          aria-controls="recommendedVersionContent"
+          aria-expanded={displayRecommendedVersion}
+          class="slds-button slds-section__title-action"
+          onclick={toggleRecommendedVersion}
+        >
+          <template if:true={displayRecommendedVersion}>
+            <lightning-icon
+              size="x-small"
+              icon-name="utility:switch"
+              class="slds-var-p-right_xx-small"
+            ></lightning-icon>
+          </template>
+          <template if:false={displayRecommendedVersion}>
+            <lightning-icon
+              size="x-small"
+              icon-name="utility:chevronright"
+              class="slds-var-p-right_xx-small"
+            ></lightning-icon>
+          </template>
+          <span class="slds-truncate">Recommended Package Version</span>
+        </button>
+      </h3>
+      <template if:true={displayRecommendedVersion}>
+        <div
+          class="slds-section__content slds-var-p-around_medium slds-var-m-top_small slds-card"
+          id="recommendedVersionContent"
+        >
+          <template lwc:if={showVersionEditor}>
+            <template lwc:if={versionLoadError}>
+              <p
+                class="slds-text-color_error slds-var-p-bottom_small"
+                role="alert"
+              >
+                Unable to load released package versions.
+                <lightning-button
+                  variant="base"
+                  label="Try Again"
+                  onclick={retryVersionPage}
+                ></lightning-button>
+              </p>
+            </template>
+            <template lwc:if={noReleasedVersions}>
+              <lightning-empty-state
+                title="Hmm…"
+                illustration-name="noresults:search"
+              >
+                <p slot="description">
+                  Looks like this package doesn’t have any released versions
+                  yet.
+                </p>
+              </lightning-empty-state>
+            </template>
+            <template lwc:else>
+              <div class={recommendedVersionsTableClass}>
+                <template lwc:if={hasAvailableVersions}>
+                  <lightning-datatable
+                    aria-label="Released package versions"
+                    key-field="subscriberPackageVersionId"
+                    columns={versionColumns}
+                    data={availableVersions}
+                    max-row-selection="1"
+                    selected-rows={selectedVersionRows}
+                    disabled-rows={disabledVersionRows}
+                    onrowselection={handleVersionSelection}
+                    enable-infinite-loading={canLoadMoreVersions}
+                    onloadmore={loadVersionPage}
+                    load-more-offset="5"
+                    resize-column-disabled
+                  ></lightning-datatable>
+                </template>
+                <template lwc:if={loadingVersions}>
+                  <lightning-spinner
+                    alternative-text="Loading released versions"
+                    size="medium"
+                    variant="brand"
+                  ></lightning-spinner>
+                </template>
+              </div>
+            </template>
+          </template>
+          <template lwc:else>
+            <template if:false={recommendedVersionId}>
+              <lightning-empty-state
+                title="Hmm…"
+                illustration-name="success:new"
+              >
+                <p slot="description">
+                  Looks like this package doesn’t have a recommended version
+                  yet.
+                </p>
+              </lightning-empty-state>
+            </template>
+            <template if:true={loadingRecommendedVersion}>
+              <lightning-spinner
+                alternative-text="Loading recommended package version"
+                size="medium"
+                variant="brand"
+              ></lightning-spinner>
+            </template>
+            <template if:true={recommendedVersion}>
+              <div
+                class="slds-border_top slds-border_right slds-border_bottom slds-border_left"
+              >
+                <c-package-version-details
+                  version-id={recommendedVersion.id}
+                  package-id={recommendedVersion.package2Id}
+                  package-build-number={recommendedVersion.buildNumber}
+                  package-has-passed-code-coverage-check={recommendedVersion.hasPassedCodeCoverageCheck}
+                  package-install-url={recommendedVersion.installUrl}
+                  package-is-deprecated={recommendedVersion.isDeprecated}
+                  package-is-password-protected={recommendedVersion.isPasswordProtected}
+                  package-is-released={recommendedVersion.isReleased}
+                  package-name={recommendedVersion.name}
+                  package-version-number={recommendedVersion.versionNumber}
+                  package-subscriber-version-id={recommendedVersion.subscriberPackageVersionId}
+                  package-validation-skipped={recommendedVersion.validationSkipped}
+                  package-metadata-removed={recommendedVersion.hasMetadataRemoved}
+                  package-ancestor-id={recommendedVersion.ancestorId}
+                  package-branch={recommendedVersion.branch}
+                  package-tag={recommendedVersion.tag}
+                  package-type={packageType}
+                  package-description={recommendedVersion.description}
+                  package-build-duration-in-seconds={recommendedVersion.buildDurationInSeconds}
+                  package-release-version={recommendedVersion.releaseVersion}
+                  package-language={recommendedVersion.language}
+                  package-created-date={recommendedVersion.createdDate}
+                  package-created-by={recommendedVersion.owner}
+                  package-validated-async={recommendedVersion.validatedAsync}
+                  package-contains-psld={recommendedVersion.containsPsld}
+                  package-has-vpi={recommendedVersion.hasVpi}
+                  package-snapshot-name={recommendedVersion.snapshotName}
+                  package-total-number-of-metadata-files={recommendedVersion.totalNumberOfMetadataFiles}
+                  package-total-size-of-metadata-files={recommendedVersion.totalSizeOfMetadataFiles}
+                >
+                </c-package-version-details>
+              </div>
+            </template>
+            <template if:true={recommendedVersionError}>
+              <p class="slds-var-p-around_small" role="status">
+                Unable to load the recommended package version.
+              </p>
+            </template>
+          </template>
+        </div>
+      </template>
+    </div>
+  </template>
   <template if:true={editMode}>
     <footer class="slds-card__footer slds-modal__footer">
       <div class="slds-align_absolute-center">
@@ -279,7 +446,7 @@
               </button>
               <header class="slds-popover__header">
                 <div
-                  class="slds-media slds-media_center slds-has-flexi-truncate "
+                  class="slds-media slds-media_center slds-has-flexi-truncate"
                 >
                   <div class="slds-media__figure">
                     <span class="slds-icon_container slds-icon-utility-error">
@@ -307,9 +474,7 @@
                 class="slds-popover__body slds-popover_warning__body"
                 id="dialog-body-id-102"
               >
-                <p>
-                  {popoverBody}
-                </p>
+                <p>{popoverBody}</p>
               </div>
             </section>
           </div>
@@ -320,13 +485,14 @@
             icon-name="utility:error"
             alternative-text="error"
             title="Error"
-            variant="inverse"
+            variant="error"
           ></lightning-icon>
         </template>
         <lightning-button
           label="Cancel"
           title="Cancel"
           onclick={handleCancel}
+          disabled={savingDetails}
           class="slds-var-m-left_x-small"
         ></lightning-button>
         <lightning-button
@@ -334,6 +500,7 @@
           label="Save"
           title="Save"
           onclick={handleSave}
+          disabled={savingDetails}
           class="slds-var-m-left_x-small"
         ></lightning-button>
       </div>
